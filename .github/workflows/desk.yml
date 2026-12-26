@@ -1,0 +1,22 @@
+name: Desk Windows tests
+on:
+  push:
+    branches: [desk]
+    paths:
+      - 'desk/**'
+      - 'windows/src/**'
+      - 'Install-Desk.cmd'
+      - '.github/workflows/desk.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build both Windows executables and run isolated tests
+        shell: cmd
+        run: call Install-Desk.cmd --test
