@@ -20,3 +20,33 @@ jobs:
       - name: Build both Windows executables and run isolated tests
         shell: cmd
         run: call Install-Desk.cmd --test
+      - name: Install in the disposable Windows profile and verify the dashboard
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\DotsterDesk'
+          $data = Join-Path $env:LOCALAPPDATA 'Dotster\Desk'
+          if ((Test-Path $app) -or (Test-Path $data)) { throw 'Expected clean CI profile' }
+          New-Item -Type Directory -Path $data -Force | Out-Null
+          $md = Join-Path $env:RUNNER_TEMP 'sample.md'
+          Set-Content -LiteralPath $md -Value '- [ ] sample' -Encoding UTF8
+          Set-Content -LiteralPath "$data\registry.path" -Value $md -Encoding UTF8
+          Set-Content -LiteralPath "$data\schedule.tsv" -Value "sample`tdaily" -Encoding UTF8
+          $before = (Get-FileHash $md).Hash
+          & .\Install-Desk.cmd
+          if ($LASTEXITCODE) { throw 'Install failed' }
+          $cli = Join-Path $app 'DotsterCLI.exe'
+          & $cli --cli task smoke Test running --progress 50
+          if ($LASTEXITCODE) { throw 'CLI write failed' }
+          Start-Sleep -Seconds 7
+          $p = Get-Process DotsterDesk -ErrorAction Stop
+          if (!$p.Responding -or $p.MainWindowTitle -notlike 'Dotster Desk*') { throw 'Dashboard did not open' }
+          Write-Host "PASS dashboard visible and responding"
+          & $cli --cli task smoke Test complete
+          if ($LASTEXITCODE) { throw 'Completion failed' }
+          $state = & $cli --cli show | ConvertFrom-Json
+          if ($state.tasks.smoke.progress -ne 100) { throw 'Unexpected state' }
+          if ((Get-FileHash $md).Hash -ne $before) { throw 'Registry changed' }
+          Write-Host 'PASS installed CLI and read-only registry'
+          if (!$p.CloseMainWindow() -or !$p.WaitForExit(10000)) { throw 'Close failed' }
+          Write-Host 'PASS clean shutdown'
